@@ -7,12 +7,14 @@
 </head>
 <body>
   <div id="viewport"></div>
-  <div id="gallery"></div>
 
   <div id="panel">
     <div id="header">
       <span class="title">Hair Studio</span>
-      <button id="toggle" aria-label="Show or hide controls">&#9662;</button>
+      <div class="head-actions">
+        <button id="galleryBtn" class="chip">Gallery</button>
+        <button id="toggle" aria-label="Show or hide controls">&#9662;</button>
+      </div>
     </div>
 
     <div id="body">
@@ -48,6 +50,21 @@
         <label class="slider"><span>Height</span><input type="range" id="el" min="-30" max="89" step="1" value="60" /><output></output></label>
         <label class="slider"><span>Fade</span><input type="range" id="fade" min="0.02" max="0.8" step="0.01" value="0.25" /><output></output></label>
       </section>
+    </div>
+  </div>
+
+  <!-- Gallery menu: hidden until opened -->
+  <div id="gallerySheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <span class="title">Gallery</span>
+        <div class="sheet-actions">
+          <button id="manage" class="chip">Manage</button>
+          <button id="galleryClose" class="chip">Close</button>
+        </div>
+      </div>
+      <p id="galleryEmpty" hidden>No designs yet. Save one from the controls.</p>
+      <div id="galleryGrid"></div>
     </div>
   </div>
 

@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadBust } from './viewer/model.js';
 import { ProjectionBaker } from './editor/projection.js';
 import { readImage } from './editor/upload.js';
-import { listDesigns, saveDesign, bitmapToBlob } from './gallery.js';
+import { listDesigns, saveDesign, deleteDesign, bitmapToBlob } from './gallery.js';
 
 // Renderer
 const container = document.getElementById('viewport');
@@ -146,6 +146,27 @@ $('toggle').addEventListener('click', () => $('panel').classList.toggle('collaps
 
 // ---------- Gallery ----------
 
+const sheet = $('gallerySheet');
+let manage = false;
+
+function openGallery() {
+  sheet.classList.add('open');
+  refreshGallery();
+}
+function closeGallery() {
+  sheet.classList.remove('open');
+}
+$('galleryBtn').addEventListener('click', openGallery);
+$('galleryClose').addEventListener('click', closeGallery);
+sheet.addEventListener('click', (e) => {
+  if (e.target === sheet) closeGallery(); // tap the dark area to close
+});
+$('manage').addEventListener('click', () => {
+  manage = !manage;
+  $('manage').textContent = manage ? 'Done' : 'Manage';
+  sheet.classList.toggle('managing', manage);
+});
+
 function moveCameraTo(azimuth, elevation) {
   const d = camera.position.distanceTo(controls.target);
   const a = THREE.MathUtils.degToRad(azimuth);
@@ -173,21 +194,64 @@ async function applyDesign(design) {
   }
 }
 
-function renderGallery(designs) {
-  const el = $('gallery');
-  el.replaceChildren();
-  for (const d of designs) {
-    const b = document.createElement('button');
-    b.className = 'card';
+function getStored(key, promptText) {
+  let value = null;
+  try { value = localStorage.getItem(key); } catch {}
+  if (!value) {
+    value = prompt(promptText);
+    if (value) { try { localStorage.setItem(key, value); } catch {} }
+  }
+  return value;
+}
+function clearStored(key) {
+  try { localStorage.removeItem(key); } catch {}
+}
+
+async function removeDesign(d) {
+  if (!confirm(`Delete "${d.name}"?`)) return;
+  const code = getStored('adminCode', 'Admin passcode:');
+  if (!code) return;
+  try {
+    await deleteDesign(d.id, code);
+    await refreshGallery();
+  } catch (err) {
+    if (err.status === 401) clearStored('adminCode');
+    alert(err.message || 'Delete failed');
+  }
+}
+
+function renderGallery(list) {
+  const grid = $('galleryGrid');
+  grid.replaceChildren();
+  $('galleryEmpty').hidden = list.length > 0;
+
+  for (const d of list) {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const open = document.createElement('button');
+    open.className = 'open';
     const img = document.createElement('img');
     img.src = d.thumb;
     img.alt = d.name;
     img.loading = 'lazy';
     const label = document.createElement('span');
     label.textContent = d.name; // textContent, never innerHTML, since names come from other people
-    b.append(img, label);
-    b.addEventListener('click', () => applyDesign(d));
-    el.append(b);
+    open.append(img, label);
+    open.addEventListener('click', () => {
+      if (manage) return;
+      closeGallery();
+      applyDesign(d);
+    });
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '\u00d7';
+    del.setAttribute('aria-label', `Delete ${d.name}`);
+    del.addEventListener('click', () => removeDesign(d));
+
+    card.append(open, del);
+    grid.append(card);
   }
 }
 
@@ -195,7 +259,7 @@ async function refreshGallery() {
   try {
     renderGallery(await listDesigns());
   } catch {
-    // no backend (for example plain `npm run dev`): leave the gallery hidden
+    // no backend (for example plain `npm run dev`): leave the gallery empty
   }
 }
 
@@ -212,21 +276,11 @@ function captureThumb(sizePx = 384) {
   return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.8));
 }
 
-function getCode() {
-  let code = null;
-  try { code = localStorage.getItem('contribCode'); } catch {}
-  if (!code) {
-    code = prompt('Contributor passcode:');
-    if (code) { try { localStorage.setItem('contribCode', code); } catch {} }
-  }
-  return code;
-}
-
 $('save').addEventListener('click', async () => {
   if (!currentBitmap) return alert('Upload an image first.');
   const name = (prompt('Name this look:') || '').trim();
   if (!name) return;
-  const code = getCode();
+  const code = getStored('contribCode', 'Contributor passcode:');
   if (!code) return;
 
   const btn = $('save');
@@ -240,9 +294,7 @@ $('save').addEventListener('click', async () => {
     await saveDesign({ name, params: baker.params, imageBlob, thumbBlob, code });
     await refreshGallery();
   } catch (err) {
-    if (err.status === 401) {
-      try { localStorage.removeItem('contribCode'); } catch {}
-    }
+    if (err.status === 401) clearStored('contribCode');
     alert(err.message || 'Save failed');
   } finally {
     btn.disabled = false;
@@ -250,7 +302,9 @@ $('save').addEventListener('click', async () => {
   }
 });
 
-refreshGallery();
+// While the gallery is open, pick up other people's designs
 setInterval(() => {
-  if (document.visibilityState === 'visible') refreshGallery();
-}, 30000); // pick up other people's designs
+  if (sheet.classList.contains('open') && document.visibilityState === 'visible') {
+    refreshGallery();
+  }
+}, 15000);

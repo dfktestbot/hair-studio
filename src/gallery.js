@@ -5,6 +5,13 @@ export async function listDesigns() {
   return data.designs || [];
 }
 
+async function failFrom(r, fallback) {
+  const body = await r.json().catch(() => ({}));
+  const err = new Error(body.error || fallback);
+  err.status = r.status;
+  return err;
+}
+
 export async function saveDesign({ name, params, imageBlob, thumbBlob, code }) {
   const fd = new FormData();
   fd.append('name', name);
@@ -14,13 +21,16 @@ export async function saveDesign({ name, params, imageBlob, thumbBlob, code }) {
   fd.append('thumb', thumbBlob, 'thumb.jpg');
 
   const r = await fetch('/api/designs', { method: 'POST', body: fd });
-  if (!r.ok) {
-    const body = await r.json().catch(() => ({}));
-    const err = new Error(body.error || 'Save failed');
-    err.status = r.status;
-    throw err;
-  }
+  if (!r.ok) throw await failFrom(r, 'Save failed');
   return (await r.json()).design;
+}
+
+export async function deleteDesign(id, code) {
+  const r = await fetch(`/api/designs?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { 'x-admin-code': code },
+  });
+  if (!r.ok) throw await failFrom(r, 'Delete failed');
 }
 
 // Shrink the source image so it stays well under the 4.5 MB request limit
