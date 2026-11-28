@@ -174,3 +174,45 @@ select option { color: #111; }
   }
   #panel.collapsed { bottom: auto; }
 }
+/* Gallery carousel */
+#gallery {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px;
+  scroll-snap-type: x proximity;
+  pointer-events: none;
+}
+#gallery:empty { display: none; }
+
+.card {
+  flex: 0 0 84px;
+  scroll-snap-align: start;
+  pointer-events: auto;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.card img { width: 84px; height: 84px; object-fit: cover; display: block; }
+.card span {
+  display: block;
+  padding: 4px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 720px) {
+  #gallery { right: 362px; }
+}
