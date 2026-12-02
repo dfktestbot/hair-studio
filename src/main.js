@@ -143,7 +143,210 @@ $('fromView').addEventListener('click', () => {
 });
 
 $('toggle').addEventListener('click', () => $('panel').classList.toggle('collapsed'));
+// ---------- Touch placement: touch the head to move the design, touch the background to move the head ----------
 
+const canvas = renderer.domElement;
+canvas.style.touchAction = 'none';
+const viewportEl = $('viewport');
+
+const clamp = THREE.MathUtils.clamp;
+const wrapRad = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrapDeg = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+// Is this screen point on the head?
+function overHead(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.intersectObject(bust, true).length > 0;
+}
+
+let gesture = 'none';              // 'none' | 'image' | 'orbit'
+const imagePointers = new Map();   // pointerId -> { x, y } in client pixels
+const orbitPointers = new Set();
+let prev = null;
+
+// If the camera has moved since the projection was set, re-project from the current view
+function alignProjectorToView() {
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const az = THREE.MathUtils.radToDeg(Math.atan2(dir.x, dir.z));
+  const el = THREE.MathUtils.radToDeg(Math.asin(clamp(dir.y, -1, 1)));
+  const p = baker.params;
+  const dAz = Math.abs(wrapDeg(az - p.azimuth));
+  const dEl = Math.abs(el - clamp(p.elevation, -89, 89));
+  if (dAz > 0.5 || dEl > 0.5) {
+    baker.setViewFromCamera(camera, controls.target);
+    syncSliders(baker.params);
+  }
+}
+
+// Converts screen pixels into the projector's units, measured from the scalp centre
+function projUnits() {
+  const rect = canvas.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  const dC = camera.position.distanceTo(baker.center);
+  const worldPerPx = (2 * dC * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / rect.height;
+  const k = worldPerPx / baker.radius;
+  const c = baker.center.clone().project(camera);
+  const cx = (c.x * 0.5 + 0.5) * rect.width + rect.left;
+  const cy = (-c.y * 0.5 + 0.5) * rect.height + rect.top;
+  return (px, py) => ({ x: (px - cx) * k, y: -(py - cy) * k });
+}
+
+function snapshot() {
+  const pts = [...imagePointers.values()];
+  const to = projUnits();
+  if (pts.length === 1) return { n: 1, mid: to(pts[0].x, pts[0].y) };
+  const a = pts[0];
+  const b = pts[1];
+  return {
+    n: 2,
+    mid: to((a.x + b.x) / 2, (a.y + b.y) / 2),
+    dist: Math.hypot(b.x - a.x, b.y - a.y),
+    angle: Math.atan2(-(b.y - a.y), b.x - a.x),
+  };
+}
+
+function applyGesture(a, b) {
+  const p = baker.params;
+  let cx = p.offsetX;
+  let cy = p.offsetY;
+  let scale = p.scale;
+  let rotation = p.rotation;
+
+  if (b.n === 1) {
+    cx += b.mid.x - a.mid.x;
+    cy += b.mid.y - a.mid.y;
+  } else if (a.dist > 0) {
+    const newScale = clamp(scale * (b.dist / a.dist), 0.05, 3);
+    const r = newScale / scale;
+    const dTheta = wrapRad(b.angle - a.angle);
+    const vx = cx - a.mid.x;
+    const vy = cy - a.mid.y;
+    const cos = Math.cos(dTheta);
+    const sin = Math.sin(dTheta);
+    // scale and rotate the image about the point between your fingers
+    cx = b.mid.x + (vx * cos - vy * sin) * r;
+    cy = b.mid.y + (vx * sin + vy * cos) * r;
+    scale = newScale;
+    rotation = wrapDeg(rotation + THREE.MathUtils.radToDeg(dTheta));
+  }
+
+  baker.update({
+    offsetX: clamp(cx, -1, 1),
+    offsetY: clamp(cy, -1, 1),
+    scale,
+    rotation,
+  });
+  syncSliders(baker.params);
+  requestRender();
+}
+
+function resetGesture() {
+  imagePointers.clear();
+  orbitPointers.clear();
+  prev = null;
+  gesture = 'none';
+  canvas.style.cursor = '';
+}
+
+// Runs before the orbit controls see the event, so it can claim touches that start on the head
+viewportEl.addEventListener(
+  'pointerdown',
+  (e) => {
+    const primary = e.pointerType !== 'mouse' || e.button === 0;
+
+    if (gesture === 'image') {
+      // an extra finger joins the design gesture
+      e.stopPropagation();
+      canvas.setPointerCapture(e.pointerId);
+      imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      prev = snapshot();
+      return;
+    }
+
+    if (gesture === 'orbit') {
+      orbitPointers.add(e.pointerId);
+      return;
+    }
+
+    // first touch decides who owns the gesture
+    if (primary && currentBitmap && overHead(e.clientX, e.clientY)) {
+      gesture = 'image';
+      e.stopPropagation();
+      alignProjectorToView();
+      canvas.setPointerCapture(e.pointerId);
+      imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      prev = snapshot();
+      canvas.style.cursor = 'grabbing';
+    } else {
+      gesture = 'orbit';
+      orbitPointers.add(e.pointerId);
+    }
+  },
+  { capture: true }
+);
+
+canvas.addEventListener('pointermove', (e) => {
+  if (gesture !== 'image' || !imagePointers.has(e.pointerId)) return;
+  imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const cur = snapshot();
+  if (prev && prev.n === cur.n) applyGesture(prev, cur);
+  prev = cur;
+});
+
+function endPointer(e) {
+  if (imagePointers.delete(e.pointerId)) {
+    prev = imagePointers.size ? snapshot() : null; // avoids a jump when a finger lifts
+  }
+  orbitPointers.delete(e.pointerId);
+  if (imagePointers.size === 0 && orbitPointers.size === 0) {
+    gesture = 'none';
+    canvas.style.cursor = '';
+  }
+}
+window.addEventListener('pointerup', endPointer, { capture: true });
+window.addEventListener('pointercancel', endPointer, { capture: true });
+window.addEventListener('blur', resetGesture);
+
+// Mouse wheel: over the head it scales the design, elsewhere it zooms the camera
+viewportEl.addEventListener(
+  'wheel',
+  (e) => {
+    if (!currentBitmap || !overHead(e.clientX, e.clientY)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    alignProjectorToView();
+    const m = projUnits()(e.clientX, e.clientY);
+    const p = baker.params;
+    const newScale = clamp(p.scale * Math.exp(-e.deltaY * 0.001), 0.05, 3);
+    const r = newScale / p.scale;
+    baker.update({
+      scale: newScale,
+      offsetX: clamp(m.x + (p.offsetX - m.x) * r, -1, 1),
+      offsetY: clamp(m.y + (p.offsetY - m.y) * r, -1, 1),
+    });
+    syncSliders(baker.params);
+    requestRender();
+  },
+  { passive: false, capture: true }
+);
+
+// Mouse hover: show a grab cursor over the head when there is a design to move
+let hoverQueued = false;
+viewportEl.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || gesture !== 'none' || hoverQueued) return;
+  hoverQueued = true;
+  const { clientX, clientY } = e;
+  requestAnimationFrame(() => {
+    hoverQueued = false;
+    canvas.style.cursor = currentBitmap && overHead(clientX, clientY) ? 'grab' : '';
+  });
+});
 // ---------- Gallery ----------
 
 const sheet = $('gallerySheet');

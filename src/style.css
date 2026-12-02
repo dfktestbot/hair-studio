@@ -274,3 +274,56 @@ select option { color: #111; }
   #gallerySheet { align-items: center; }
   .sheet-card { border-radius: var(--radius); }
 }
+/* Head / Image toggle */
+.seg {
+  display: flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--line);
+}
+.seg button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.seg button.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* Collapsible sections */
+details {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+details > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::after { content: '\25B8'; }
+details[open] > summary::after { content: '\25BE'; }
+.stack { display: grid; gap: 6px; padding-bottom: 6px; }

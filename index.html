@@ -18,6 +18,8 @@
     </div>
 
     <div id="body">
+      <p class="hint">Touch the head to move the design: drag to move, pinch to scale, twist to rotate. Touch the background to rotate the head and pinch to zoom.</p>
+
       <div class="row">
         <label class="btn primary" for="file">Upload image</label>
         <input type="file" id="file" accept="image/*" hidden />
@@ -27,29 +29,33 @@
         <button id="save" class="btn">Save to gallery</button>
       </div>
 
-      <section>
-        <h3>Placement</h3>
-        <label class="slider"><span>X</span><input type="range" id="x" min="-1" max="1" step="0.001" value="0" /><output></output></label>
-        <label class="slider"><span>Y</span><input type="range" id="y" min="-1" max="1" step="0.001" value="0" /><output></output></label>
-        <label class="slider"><span>Scale</span><input type="range" id="scale" min="0.05" max="3" step="0.01" value="1" /><output></output></label>
-        <label class="slider"><span>Rotate</span><input type="range" id="rot" min="-180" max="180" step="1" value="0" /><output></output></label>
-      </section>
-
-      <section>
-        <h3>Projection</h3>
-        <div class="row between">
-          <label class="field">Mode
-            <select id="mode">
-              <option value="clip">Clip</option>
-              <option value="extend">Extend</option>
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" id="through" checked /> Through</label>
+      <details>
+        <summary>Fine-tune placement</summary>
+        <div class="stack">
+          <label class="slider"><span>X</span><input type="range" id="x" min="-1" max="1" step="0.001" value="0" /><output></output></label>
+          <label class="slider"><span>Y</span><input type="range" id="y" min="-1" max="1" step="0.001" value="0" /><output></output></label>
+          <label class="slider"><span>Scale</span><input type="range" id="scale" min="0.05" max="3" step="0.01" value="1" /><output></output></label>
+          <label class="slider"><span>Rotate</span><input type="range" id="rot" min="-180" max="180" step="1" value="0" /><output></output></label>
         </div>
-        <label class="slider"><span>Angle</span><input type="range" id="az" min="-180" max="180" step="1" value="0" /><output></output></label>
-        <label class="slider"><span>Height</span><input type="range" id="el" min="-30" max="89" step="1" value="60" /><output></output></label>
-        <label class="slider"><span>Fade</span><input type="range" id="fade" min="0.02" max="0.8" step="0.01" value="0.25" /><output></output></label>
-      </section>
+      </details>
+
+      <details>
+        <summary>Projection</summary>
+        <div class="stack">
+          <div class="row between">
+            <label class="field">Mode
+              <select id="mode">
+                <option value="clip">Clip</option>
+                <option value="extend">Extend</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="through" checked /> Through</label>
+          </div>
+          <label class="slider"><span>Angle</span><input type="range" id="az" min="-180" max="180" step="1" value="0" /><output></output></label>
+          <label class="slider"><span>Height</span><input type="range" id="el" min="-30" max="89" step="1" value="60" /><output></output></label>
+          <label class="slider"><span>Fade</span><input type="range" id="fade" min="0.02" max="0.8" step="0.01" value="0.25" /><output></output></label>
+        </div>
+      </details>
     </div>
   </div>
 
