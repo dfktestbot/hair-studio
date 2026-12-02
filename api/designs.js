@@ -1,4 +1,4 @@
-import { put } from '@vercel/blob';
+import { put, del } from '@vercel/blob';
 import { Redis } from '@upstash/redis';
 
 const redis = new Redis({
@@ -95,4 +95,36 @@ export async function POST(request) {
   await redis.lpush('designs', design);
   await redis.ltrim('designs', 0, 199); // keep the newest 200 entries
   return json({ design }, 201);
+}
+
+export async function DELETE(request) {
+  // ADMIN_CODE restricts deleting to you; without it, the contributor passcode also works
+  const adminCode = process.env.ADMIN_CODE || process.env.CONTRIBUTE_CODE;
+  if (!adminCode) return json({ error: 'Server is missing ADMIN_CODE' }, 500);
+  if (request.headers.get('x-admin-code') !== adminCode)
+    return json({ error: 'Wrong admin passcode' }, 401);
+
+  const id = new URL(request.url).searchParams.get('id');
+  if (!id) return json({ error: 'Missing id' }, 400);
+
+  const designs = await redis.lrange('designs', 0, -1);
+  const target = designs.find((d) => d && d.id === id);
+  if (!target) return json({ error: 'Not found' }, 404);
+
+  // Remove from the list; if the exact-match removal finds nothing, rewrite the list without it
+  const removed = await redis.lrem('designs', 1, target);
+  if (!removed) {
+    const rest = designs.filter((d) => d && d.id !== id);
+    await redis.del('designs');
+    if (rest.length) await redis.rpush('designs', ...rest);
+  }
+
+  // Then delete the stored images
+  try {
+    await del([target.image, target.thumb]);
+  } catch (err) {
+    console.error('Blob delete failed', err);
+  }
+
+  return json({ ok: true });
 }
