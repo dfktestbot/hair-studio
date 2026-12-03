@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadBust } from './viewer/model.js';
-import { ProjectionBaker } from './editor/projection.js';
+import { SurfaceDecal } from './editor/projection.js';
 import { readImage } from './editor/upload.js';
 import { listDesigns, saveDesign, deleteDesign, bitmapToBlob } from './gallery.js';
 
@@ -74,12 +74,12 @@ camera.near = size / 100;
 camera.far = size * 10;
 camera.updateProjectionMatrix();
 
-// Live projection onto the scalp material
-const baker = new ProjectionBaker(renderer, scalpMesh);
-baker.applyTo(scalpMat);
+// The design: wrapped around the scalp, always least distorted where it sits
+const decal = new SurfaceDecal(scalpMesh);
+decal.apply(scalpMat);
 requestRender();
 
-// UI helpers
+// ---------- UI ----------
 const $ = (id) => document.getElementById(id);
 let currentBitmap = null; // the image currently on the scalp
 
@@ -93,161 +93,111 @@ function refreshReadouts() {
     if (out) out.textContent = Number(r.value).toFixed(Number(r.step) < 1 ? 2 : 0);
   });
 }
-document.querySelectorAll('input[type="range"]').forEach((r) =>
-  r.addEventListener('input', refreshReadouts)
-);
-refreshReadouts();
 
-function syncSliders(p) {
-  $('az').value = Math.round(p.azimuth);
-  $('el').value = Math.round(p.elevation);
-  $('x').value = p.offsetX;
-  $('y').value = p.offsetY;
-  $('scale').value = p.scale;
-  $('rot').value = p.rotation;
-  $('fade').value = p.fade;
-  $('mode').value = p.mode;
-  $('through').checked = p.through;
+function syncUI() {
+  $('size').value = decal.size;
+  $('mode').value = decal.mode;
+  $('map').value = decal.mapName;
   refreshReadouts();
 }
+syncUI();
 
-// Upload and controls
 $('file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   currentBitmap = await readImage(f);
-  baker.setImage(currentBitmap);
+  decal.setImage(currentBitmap);
   requestRender();
 });
 
-const bind = (id, key) =>
-  $(id).addEventListener('input', (e) =>
-    baker.update({ [key]: Number(e.target.value) })
-  );
-bind('az', 'azimuth');
-bind('el', 'elevation');
-bind('x', 'offsetX');
-bind('y', 'offsetY');
-bind('scale', 'scale');
-bind('rot', 'rotation');
-bind('fade', 'fade');
+$('size').addEventListener('input', (e) => {
+  decal.setSize(Number(e.target.value));
+  refreshReadouts();
+});
+$('mode').addEventListener('change', (e) => decal.setMode(e.target.value));
+$('map').addEventListener('change', (e) => decal.setMap(e.target.value));
 
-$('mode').addEventListener('change', (e) => baker.update({ mode: e.target.value }));
-$('through').addEventListener('change', (e) => baker.update({ through: e.target.checked }));
-
-$('fromView').addEventListener('click', () => {
-  const { azimuth, elevation } = baker.setViewFromCamera(camera, controls.target);
-  $('az').value = Math.round(azimuth);
-  $('el').value = Math.round(Math.max(-30, Math.min(89, elevation)));
+// Rotate is a jog dial: drag to turn the design, it springs back to the middle on release
+let lastRot = 0;
+$('rot').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  decal.twist(decal.u.clone(), THREE.MathUtils.degToRad(v - lastRot));
+  lastRot = v;
+  refreshReadouts();
+});
+$('rot').addEventListener('change', () => {
+  $('rot').value = 0;
+  lastRot = 0;
   refreshReadouts();
 });
 
+$('reset').addEventListener('click', () => {
+  decal.reset();
+  requestRender();
+});
+
 $('toggle').addEventListener('click', () => $('panel').classList.toggle('collapsed'));
+
 // ---------- Touch placement: touch the head to move the design, touch the background to move the head ----------
 
 const canvas = renderer.domElement;
 canvas.style.touchAction = 'none';
 const viewportEl = $('viewport');
 
-const clamp = THREE.MathUtils.clamp;
 const wrapRad = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const wrapDeg = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
-// Is this screen point on the head?
-function overHead(clientX, clientY) {
+// Point on the head under a screen position, or null if the ray misses
+function pickHead(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   camera.updateMatrixWorld();
   raycaster.setFromCamera(ndc, camera);
-  return raycaster.intersectObject(bust, true).length > 0;
+  const hit = raycaster.intersectObject(bust, true)[0];
+  return hit ? hit.point : null;
 }
 
-let gesture = 'none';              // 'none' | 'image' | 'orbit'
-const imagePointers = new Map();   // pointerId -> { x, y } in client pixels
+// Direction from the head's centre to that point
+function headDir(clientX, clientY) {
+  const p = pickHead(clientX, clientY);
+  return p ? decal.dirFromPoint(p) : null;
+}
+
+let gesture = 'none';            // 'none' | 'image' | 'orbit'
+const fingers = new Map();       // pointerId -> { x, y, d }
 const orbitPointers = new Set();
 let prev = null;
-
-// If the camera has moved since the projection was set, re-project from the current view
-function alignProjectorToView() {
-  const dir = camera.position.clone().sub(controls.target).normalize();
-  const az = THREE.MathUtils.radToDeg(Math.atan2(dir.x, dir.z));
-  const el = THREE.MathUtils.radToDeg(Math.asin(clamp(dir.y, -1, 1)));
-  const p = baker.params;
-  const dAz = Math.abs(wrapDeg(az - p.azimuth));
-  const dEl = Math.abs(el - clamp(p.elevation, -89, 89));
-  if (dAz > 0.5 || dEl > 0.5) {
-    baker.setViewFromCamera(camera, controls.target);
-    syncSliders(baker.params);
-  }
-}
-
-// Converts screen pixels into the projector's units, measured from the scalp centre
-function projUnits() {
-  const rect = canvas.getBoundingClientRect();
-  camera.updateMatrixWorld();
-  const dC = camera.position.distanceTo(baker.center);
-  const worldPerPx = (2 * dC * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / rect.height;
-  const k = worldPerPx / baker.radius;
-  const c = baker.center.clone().project(camera);
-  const cx = (c.x * 0.5 + 0.5) * rect.width + rect.left;
-  const cy = (-c.y * 0.5 + 0.5) * rect.height + rect.top;
-  return (px, py) => ({ x: (px - cx) * k, y: -(py - cy) * k });
-}
+let moveQueued = false;
 
 function snapshot() {
-  const pts = [...imagePointers.values()];
-  const to = projUnits();
-  if (pts.length === 1) return { n: 1, mid: to(pts[0].x, pts[0].y) };
+  const pts = [...fingers.values()];
+  for (const f of pts) f.d = headDir(f.x, f.y);
+  if (pts.length === 1) return { n: 1, d: pts[0].d };
   const a = pts[0];
   const b = pts[1];
   return {
     n: 2,
-    mid: to((a.x + b.x) / 2, (a.y + b.y) / 2),
+    d: a.d && b.d ? a.d.clone().add(b.d).normalize() : null,
     dist: Math.hypot(b.x - a.x, b.y - a.y),
     angle: Math.atan2(-(b.y - a.y), b.x - a.x),
   };
 }
 
 function applyGesture(a, b) {
-  const p = baker.params;
-  let cx = p.offsetX;
-  let cy = p.offsetY;
-  let scale = p.scale;
-  let rotation = p.rotation;
-
-  if (b.n === 1) {
-    cx += b.mid.x - a.mid.x;
-    cy += b.mid.y - a.mid.y;
-  } else if (a.dist > 0) {
-    const newScale = clamp(scale * (b.dist / a.dist), 0.05, 3);
-    const r = newScale / scale;
-    const dTheta = wrapRad(b.angle - a.angle);
-    const vx = cx - a.mid.x;
-    const vy = cy - a.mid.y;
-    const cos = Math.cos(dTheta);
-    const sin = Math.sin(dTheta);
-    // scale and rotate the image about the point between your fingers
-    cx = b.mid.x + (vx * cos - vy * sin) * r;
-    cy = b.mid.y + (vx * sin + vy * cos) * r;
-    scale = newScale;
-    rotation = wrapDeg(rotation + THREE.MathUtils.radToDeg(dTheta));
+  // the surface point under your fingers stays under your fingers
+  decal.translate(a.d, b.d);
+  if (b.n === 2 && a.dist > 8) {
+    decal.scaleAbout(b.d, b.dist / a.dist);
+    decal.twist(b.d, wrapRad(b.angle - a.angle));
   }
-
-  baker.update({
-    offsetX: clamp(cx, -1, 1),
-    offsetY: clamp(cy, -1, 1),
-    scale,
-    rotation,
-  });
-  syncSliders(baker.params);
+  syncUI();
   requestRender();
 }
 
 function resetGesture() {
-  imagePointers.clear();
+  fingers.clear();
   orbitPointers.clear();
   prev = null;
   gesture = 'none';
@@ -264,7 +214,7 @@ viewportEl.addEventListener(
       // an extra finger joins the design gesture
       e.stopPropagation();
       canvas.setPointerCapture(e.pointerId);
-      imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null });
       prev = snapshot();
       return;
     }
@@ -275,12 +225,11 @@ viewportEl.addEventListener(
     }
 
     // first touch decides who owns the gesture
-    if (primary && currentBitmap && overHead(e.clientX, e.clientY)) {
+    if (primary && currentBitmap && pickHead(e.clientX, e.clientY)) {
       gesture = 'image';
       e.stopPropagation();
-      alignProjectorToView();
       canvas.setPointerCapture(e.pointerId);
-      imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null });
       prev = snapshot();
       canvas.style.cursor = 'grabbing';
     } else {
@@ -292,19 +241,25 @@ viewportEl.addEventListener(
 );
 
 canvas.addEventListener('pointermove', (e) => {
-  if (gesture !== 'image' || !imagePointers.has(e.pointerId)) return;
-  imagePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  const cur = snapshot();
-  if (prev && prev.n === cur.n) applyGesture(prev, cur);
-  prev = cur;
+  if (gesture !== 'image' || !fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null });
+  if (moveQueued) return;
+  moveQueued = true;
+  requestAnimationFrame(() => {
+    moveQueued = false;
+    if (gesture !== 'image' || fingers.size === 0) return;
+    const cur = snapshot();
+    if (prev && prev.n === cur.n && prev.d && cur.d) applyGesture(prev, cur);
+    prev = cur; // after a miss the next frame just re-baselines, so nothing jumps
+  });
 });
 
 function endPointer(e) {
-  if (imagePointers.delete(e.pointerId)) {
-    prev = imagePointers.size ? snapshot() : null; // avoids a jump when a finger lifts
+  if (fingers.delete(e.pointerId)) {
+    prev = fingers.size ? snapshot() : null; // avoids a jump when a finger lifts
   }
   orbitPointers.delete(e.pointerId);
-  if (imagePointers.size === 0 && orbitPointers.size === 0) {
+  if (fingers.size === 0 && orbitPointers.size === 0) {
     gesture = 'none';
     canvas.style.cursor = '';
   }
@@ -317,20 +272,13 @@ window.addEventListener('blur', resetGesture);
 viewportEl.addEventListener(
   'wheel',
   (e) => {
-    if (!currentBitmap || !overHead(e.clientX, e.clientY)) return;
+    if (!currentBitmap) return;
+    const d = headDir(e.clientX, e.clientY);
+    if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    alignProjectorToView();
-    const m = projUnits()(e.clientX, e.clientY);
-    const p = baker.params;
-    const newScale = clamp(p.scale * Math.exp(-e.deltaY * 0.001), 0.05, 3);
-    const r = newScale / p.scale;
-    baker.update({
-      scale: newScale,
-      offsetX: clamp(m.x + (p.offsetX - m.x) * r, -1, 1),
-      offsetY: clamp(m.y + (p.offsetY - m.y) * r, -1, 1),
-    });
-    syncSliders(baker.params);
+    decal.scaleAbout(d, Math.exp(-e.deltaY * 0.001));
+    syncUI();
     requestRender();
   },
   { passive: false, capture: true }
@@ -344,9 +292,24 @@ viewportEl.addEventListener('pointermove', (e) => {
   const { clientX, clientY } = e;
   requestAnimationFrame(() => {
     hoverQueued = false;
-    canvas.style.cursor = currentBitmap && overHead(clientX, clientY) ? 'grab' : '';
+    canvas.style.cursor = currentBitmap && pickHead(clientX, clientY) ? 'grab' : '';
   });
 });
+
+// Put the design where the camera is looking, upright on screen
+$('fromView').addEventListener('click', () => {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  raycaster.set(camera.position, dir);
+  const hit = raycaster.intersectObject(bust, true)[0];
+  const u = hit
+    ? decal.dirFromPoint(hit.point)
+    : camera.position.clone().sub(decal.center).normalize();
+  const upHint = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  decal.placeAt(u, upHint);
+  requestRender();
+});
+
 // ---------- Gallery ----------
 
 const sheet = $('gallerySheet');
@@ -370,15 +333,10 @@ $('manage').addEventListener('click', () => {
   sheet.classList.toggle('managing', manage);
 });
 
-function moveCameraTo(azimuth, elevation) {
+// Turn the camera to look at a direction from the head
+function lookAtDirection(dir) {
   const d = camera.position.distanceTo(controls.target);
-  const a = THREE.MathUtils.degToRad(azimuth);
-  const e = THREE.MathUtils.degToRad(elevation);
-  camera.position.set(
-    controls.target.x + d * Math.sin(a) * Math.cos(e),
-    controls.target.y + d * Math.sin(e),
-    controls.target.z + d * Math.cos(a) * Math.cos(e)
-  );
+  camera.position.copy(controls.target).addScaledVector(dir.clone().normalize(), d);
   controls.update();
 }
 
@@ -386,10 +344,10 @@ async function applyDesign(design) {
   try {
     const res = await fetch(design.image);
     currentBitmap = await createImageBitmap(await res.blob());
-    baker.setImage(currentBitmap);
-    baker.update(design.params);
-    syncSliders(baker.params);
-    moveCameraTo(design.params.azimuth, design.params.elevation);
+    decal.setImage(currentBitmap);
+    decal.setParams(design.params);
+    syncUI();
+    lookAtDirection(decal.u);
     requestRender();
   } catch (err) {
     console.error(err);
@@ -494,7 +452,7 @@ $('save').addEventListener('click', async () => {
       bitmapToBlob(currentBitmap, 1024),
       captureThumb(),
     ]);
-    await saveDesign({ name, params: baker.params, imageBlob, thumbBlob, code });
+    await saveDesign({ name, params: decal.getParams(), imageBlob, thumbBlob, code });
     await refreshGallery();
   } catch (err) {
     if (err.status === 401) clearStored('contribCode');

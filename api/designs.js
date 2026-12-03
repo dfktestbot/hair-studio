@@ -17,8 +17,38 @@ const num = (v, min, max, fallback) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
-// Only accept known settings, clamped to the same ranges as the sliders
+const vec3 = (a, fallback) => {
+  if (!Array.isArray(a) || a.length !== 3) return fallback;
+  const v = a.map(Number);
+  return v.every(Number.isFinite) ? v : fallback;
+};
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a) => Math.sqrt(dot(a, a));
+const unit = (a, fallback) => {
+  const l = len(a);
+  return l > 1e-9 ? a.map((x) => x / l) : fallback;
+};
+const round5 = (x) => Math.round(x * 1e5) / 1e5;
+
+// Only accept known settings, clamped to sensible ranges
 function cleanParams(p = {}) {
+  if (p.v === 2) {
+    const u = unit(vec3(p.u, [0, 1, 0]), [0, 1, 0]);
+    let t = vec3(p.t1, [1, 0, 0]);
+    const k = dot(t, u);
+    t = t.map((x, i) => x - k * u[i]); // make t1 perpendicular to u
+    t = unit(t, Math.abs(u[0]) < 0.9 ? unit([0, u[2], -u[1]], [1, 0, 0]) : [0, 0, 1]);
+    return {
+      v: 2,
+      u: u.map(round5),
+      t1: t.map(round5),
+      size: num(p.size, 0.05, 3, 0.8),
+      mode: p.mode === 'extend' ? 'extend' : 'clip',
+      map: ['balanced', 'shapes', 'size'].includes(p.map) ? p.map : 'balanced',
+    };
+  }
+
+  // designs saved by the older view-projection engine
   return {
     azimuth: num(p.azimuth, -180, 180, 0),
     elevation: num(p.elevation, -89, 89, 60),

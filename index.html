@@ -23,37 +23,33 @@
       <div class="row">
         <label class="btn primary" for="file">Upload image</label>
         <input type="file" id="file" accept="image/*" hidden />
-        <button id="fromView" class="btn">Project from view</button>
+        <button id="fromView" class="btn">Place at view</button>
       </div>
       <div class="row">
+        <button id="reset" class="btn">Reset to crown</button>
         <button id="save" class="btn">Save to gallery</button>
       </div>
 
       <details>
-        <summary>Fine-tune placement</summary>
+        <summary>Fine-tune</summary>
         <div class="stack">
-          <label class="slider"><span>X</span><input type="range" id="x" min="-1" max="1" step="0.001" value="0" /><output></output></label>
-          <label class="slider"><span>Y</span><input type="range" id="y" min="-1" max="1" step="0.001" value="0" /><output></output></label>
-          <label class="slider"><span>Scale</span><input type="range" id="scale" min="0.05" max="3" step="0.01" value="1" /><output></output></label>
+          <label class="slider"><span>Size</span><input type="range" id="size" min="0.05" max="3" step="0.01" value="0.8" /><output></output></label>
           <label class="slider"><span>Rotate</span><input type="range" id="rot" min="-180" max="180" step="1" value="0" /><output></output></label>
-        </div>
-      </details>
-
-      <details>
-        <summary>Projection</summary>
-        <div class="stack">
           <div class="row between">
-            <label class="field">Mode
+            <label class="field">Wrap
+              <select id="map">
+                <option value="balanced">Balanced</option>
+                <option value="shapes">Keep shapes</option>
+                <option value="size">Keep size</option>
+              </select>
+            </label>
+            <label class="field">Edges
               <select id="mode">
                 <option value="clip">Clip</option>
                 <option value="extend">Extend</option>
               </select>
             </label>
-            <label class="check"><input type="checkbox" id="through" checked /> Through</label>
           </div>
-          <label class="slider"><span>Angle</span><input type="range" id="az" min="-180" max="180" step="1" value="0" /><output></output></label>
-          <label class="slider"><span>Height</span><input type="range" id="el" min="-30" max="89" step="1" value="60" /><output></output></label>
-          <label class="slider"><span>Fade</span><input type="range" id="fade" min="0.02" max="0.8" step="0.01" value="0.25" /><output></output></label>
         </div>
       </details>
     </div>
