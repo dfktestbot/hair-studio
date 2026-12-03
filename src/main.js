@@ -6,7 +6,9 @@ import { SurfaceDecal } from './editor/projection.js';
 import { readImage } from './editor/upload.js';
 import { listDesigns, saveDesign, deleteDesign, bitmapToBlob } from './gallery.js';
 
-const container = document.getElementById('viewport');
+const $ = (id) => document.getElementById(id);
+
+const container = $('viewport');
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: 'high-performance',
@@ -71,13 +73,40 @@ camera.near = size / 100;
 camera.far = size * 10;
 camera.updateProjectionMatrix();
 
+const VIEW_DIRS = {
+  front: new THREE.Vector3(0, 0.08, 1).normalize(),
+  crown: new THREE.Vector3(0, 1, 0.15).normalize(),
+  left: new THREE.Vector3(-1, 0.08, 0).normalize(),
+  right: new THREE.Vector3(1, 0.08, 0).normalize(),
+  back: new THREE.Vector3(0, 0.08, -1).normalize(),
+  threeQuarter: new THREE.Vector3(0.55, 0.22, 0.8).normalize(),
+};
+
+function applyViewPreset(preset) {
+  const dir = VIEW_DIRS[preset];
+  if (!dir) return;
+  const dist = size * 1.2;
+  controls.target.copy(center);
+  camera.position.copy(center).addScaledVector(dir, dist);
+  controls.update();
+  requestRender();
+}
+
+$('viewPreset').addEventListener('change', (e) => {
+  applyViewPreset(e.target.value);
+});
+
+controls.addEventListener('start', () => {
+  if ($('viewPreset').value !== 'free') {
+    $('viewPreset').value = 'free';
+  }
+});
+
 const decal = new SurfaceDecal(scalpMesh);
 decal.apply(scalpMat);
 requestRender();
 
 // ---------- UI ----------
-const $ = (id) => document.getElementById(id);
-
 ['input', 'change', 'click'].forEach((ev) =>
   $('panel').addEventListener(ev, requestRender)
 );

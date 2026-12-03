@@ -41,11 +41,25 @@
       <div class="row">
         <button id="save" class="btn">Save to gallery</button>
       </div>
+      
+      <div class="row between">
+        <label class="field">View
+          <select id="viewPreset">
+            <option value="free">Free</option>
+            <option value="front">Front</option>
+            <option value="crown">Crown</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+            <option value="back">Back</option>
+            <option value="threeQuarter">3/4 Front</option>
+          </select>
+        </label>
+      </div>
 
       <details>
         <summary>Fine-tune active layer</summary>
         <div class="stack">
-          <label class="slider"><span>Size</span><input type="range" id="size" min="0.05" max="3" step="0.01" value="0.8" /><output></output></label>
+          <label class="slider"><span>Size</span><input type="range" id="size" min="0.05" max="5" step="0.01" value="0.8" /><output></output></label>
           <label class="slider"><span>Rotate</span><input type="range" id="rot" min="-180" max="180" step="1" value="0" /><output></output></label>
           <div class="row between">
             <label class="field">Wrap

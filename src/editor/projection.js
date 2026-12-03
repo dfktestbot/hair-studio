@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const MIN_SIZE = 0.05;
-const MAX_SIZE = 3;
+const MAX_SIZE = 5;
 const MAX_LAYERS = 6;
 
 const RADIAL = {
