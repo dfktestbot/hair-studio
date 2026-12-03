@@ -6,7 +6,6 @@ import { SurfaceDecal } from './editor/projection.js';
 import { readImage } from './editor/upload.js';
 import { listDesigns, saveDesign, deleteDesign, bitmapToBlob } from './gallery.js';
 
-// Renderer
 const container = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -15,7 +14,6 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 container.appendChild(renderer.domElement);
 
-// Scene, camera, lights
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xdddddd);
 const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
@@ -27,9 +25,10 @@ scene.add(key);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-// Render only when something changed
 let dirty = true;
-const requestRender = () => { dirty = true; };
+const requestRender = () => {
+  dirty = true;
+};
 controls.addEventListener('change', requestRender);
 
 function resize() {
@@ -50,7 +49,6 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
-// Load the bust
 let bust, scalpMat, scalpMesh;
 try {
   ({ scene: bust, scalpMat, scalpMesh } = await loadBust('/models/bust-mobile-webp.glb', 'hair_dye'));
@@ -64,7 +62,6 @@ try {
 }
 scene.add(bust);
 
-// Frame the model automatically
 const box = new THREE.Box3().setFromObject(bust);
 const center = box.getCenter(new THREE.Vector3());
 const size = box.getSize(new THREE.Vector3()).length();
@@ -74,14 +71,12 @@ camera.near = size / 100;
 camera.far = size * 10;
 camera.updateProjectionMatrix();
 
-// The design: wrapped around the scalp, always least distorted where it sits
 const decal = new SurfaceDecal(scalpMesh);
 decal.apply(scalpMat);
 requestRender();
 
 // ---------- UI ----------
 const $ = (id) => document.getElementById(id);
-let currentBitmap = null; // the image currently on the scalp
 
 ['input', 'change', 'click'].forEach((ev) =>
   $('panel').addEventListener(ev, requestRender)
@@ -94,19 +89,142 @@ function refreshReadouts() {
   });
 }
 
+function renderLayersUI() {
+  const listEl = $('layerList');
+  const emptyEl = $('layerEmpty');
+  listEl.replaceChildren();
+
+  const count = decal.layers.length;
+  emptyEl.hidden = count > 0;
+
+  // Render topmost layer first so overlap order is intuitive
+  for (let i = count - 1; i >= 0; i--) {
+    const layer = decal.layers[i];
+    const isActive = i === decal.activeIndex;
+
+    const item = document.createElement('div');
+    item.className = `layer-item${isActive ? ' active' : ''}${layer.locked ? ' locked' : ''}`;
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'layer-select';
+    selectBtn.textContent = `${i + 1}. ${layer.name}${layer.locked ? ' [Confirmed]' : ' [Editing]'}`;
+    selectBtn.addEventListener('click', () => {
+      decal.selectLayer(i);
+      syncUI();
+      requestRender();
+    });
+
+    const lockBtn = document.createElement('button');
+    lockBtn.type = 'button';
+    lockBtn.className = 'mini-btn';
+    lockBtn.textContent = layer.locked ? 'Unlock' : 'Confirm';
+    lockBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      decal.toggleLock(i);
+      if (i === decal.activeIndex) syncUI();
+      else renderLayersUI();
+      requestRender();
+    });
+
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'mini-btn';
+    upBtn.textContent = '↑';
+    upBtn.title = 'Bring forward (overlap higher)';
+    upBtn.disabled = i === count - 1;
+    upBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      decal.moveLayer(i, i + 1);
+      syncUI();
+      requestRender();
+    });
+
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'mini-btn';
+    downBtn.textContent = '↓';
+    downBtn.title = 'Send backward';
+    downBtn.disabled = i === 0;
+    downBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      decal.moveLayer(i, i - 1);
+      syncUI();
+      requestRender();
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'mini-btn danger';
+    delBtn.textContent = '×';
+    delBtn.title = 'Remove layer';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      decal.removeLayer(i);
+      syncUI();
+      requestRender();
+    });
+
+    item.append(selectBtn, lockBtn, upBtn, downBtn, delBtn);
+    listEl.append(item);
+  }
+}
+
 function syncUI() {
+  const active = decal.activeLayer;
+  const isLocked = !active || Boolean(active.locked);
+
   $('size').value = decal.size;
   $('mode').value = decal.mode;
   $('map').value = decal.mapName;
+
+  $('size').disabled = isLocked;
+  $('rot').disabled = isLocked;
+  $('mode').disabled = isLocked;
+  $('map').disabled = isLocked;
+  $('fromView').disabled = isLocked;
+  $('reset').disabled = isLocked;
+
+  if (!active) {
+    $('confirmLayer').disabled = true;
+    $('confirmLayer').textContent = 'Confirm placement';
+    $('layerStatus').textContent = 'No image placed yet.';
+  } else if (active.locked) {
+    $('confirmLayer').disabled = false;
+    $('confirmLayer').textContent = 'Unlock to edit';
+    $('layerStatus').textContent = `"${active.name}" is confirmed (locked). Unlock to move or resize.`;
+  } else {
+    $('confirmLayer').disabled = false;
+    $('confirmLayer').textContent = 'Confirm placement';
+    $('layerStatus').textContent = `Editing "${active.name}" — drag head to position, then confirm.`;
+  }
+
   refreshReadouts();
+  renderLayersUI();
 }
 syncUI();
 
 $('file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;
-  currentBitmap = await readImage(f);
-  decal.setImage(currentBitmap);
+  try {
+    const bmp = await readImage(f);
+    const label = f.name.replace(/\.[^.]+$/, '') || `Layer ${decal.layers.length + 1}`;
+    decal.addLayer(bmp, label);
+    syncUI();
+    requestRender();
+  } catch (err) {
+    console.error(err);
+    alert(err.message || 'Could not add image.');
+  } finally {
+    e.target.value = '';
+  }
+});
+
+$('confirmLayer').addEventListener('click', () => {
+  if (!decal.activeLayer) return;
+  decal.toggleLock(decal.activeIndex);
+  syncUI();
   requestRender();
 });
 
@@ -117,7 +235,6 @@ $('size').addEventListener('input', (e) => {
 $('mode').addEventListener('change', (e) => decal.setMode(e.target.value));
 $('map').addEventListener('change', (e) => decal.setMap(e.target.value));
 
-// Rotate is a jog dial: drag to turn the design, it springs back to the middle on release
 let lastRot = 0;
 $('rot').addEventListener('input', (e) => {
   const v = Number(e.target.value);
@@ -133,12 +250,13 @@ $('rot').addEventListener('change', () => {
 
 $('reset').addEventListener('click', () => {
   decal.reset();
+  syncUI();
   requestRender();
 });
 
 $('toggle').addEventListener('click', () => $('panel').classList.toggle('collapsed'));
 
-// ---------- Touch placement: touch the head to move the design, touch the background to move the head ----------
+// ---------- Touch placement ----------
 
 const canvas = renderer.domElement;
 canvas.style.touchAction = 'none';
@@ -149,7 +267,10 @@ const wrapRad = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
-// Point on the head under a screen position, or null if the ray misses
+function canEditActive() {
+  return Boolean(decal.activeLayer && !decal.activeLayer.locked);
+}
+
 function pickHead(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -159,14 +280,13 @@ function pickHead(clientX, clientY) {
   return hit ? hit.point : null;
 }
 
-// Direction from the head's centre to that point
 function headDir(clientX, clientY) {
   const p = pickHead(clientX, clientY);
   return p ? decal.dirFromPoint(p) : null;
 }
 
-let gesture = 'none';            // 'none' | 'image' | 'orbit'
-const fingers = new Map();       // pointerId -> { x, y, d }
+let gesture = 'none';
+const fingers = new Map();
 const orbitPointers = new Set();
 let prev = null;
 let moveQueued = false;
@@ -186,7 +306,7 @@ function snapshot() {
 }
 
 function applyGesture(a, b) {
-  // the surface point under your fingers stays under your fingers
+  if (!canEditActive()) return;
   decal.translate(a.d, b.d);
   if (b.n === 2 && a.dist > 8) {
     decal.scaleAbout(b.d, b.dist / a.dist);
@@ -204,14 +324,12 @@ function resetGesture() {
   canvas.style.cursor = '';
 }
 
-// Runs before the orbit controls see the event, so it can claim touches that start on the head
 viewportEl.addEventListener(
   'pointerdown',
   (e) => {
     const primary = e.pointerType !== 'mouse' || e.button === 0;
 
     if (gesture === 'image') {
-      // an extra finger joins the design gesture
       e.stopPropagation();
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null });
@@ -224,8 +342,7 @@ viewportEl.addEventListener(
       return;
     }
 
-    // first touch decides who owns the gesture
-    if (primary && currentBitmap && pickHead(e.clientX, e.clientY)) {
+    if (primary && canEditActive() && pickHead(e.clientX, e.clientY)) {
       gesture = 'image';
       e.stopPropagation();
       canvas.setPointerCapture(e.pointerId);
@@ -250,13 +367,13 @@ canvas.addEventListener('pointermove', (e) => {
     if (gesture !== 'image' || fingers.size === 0) return;
     const cur = snapshot();
     if (prev && prev.n === cur.n && prev.d && cur.d) applyGesture(prev, cur);
-    prev = cur; // after a miss the next frame just re-baselines, so nothing jumps
+    prev = cur;
   });
 });
 
 function endPointer(e) {
   if (fingers.delete(e.pointerId)) {
-    prev = fingers.size ? snapshot() : null; // avoids a jump when a finger lifts
+    prev = fingers.size ? snapshot() : null;
   }
   orbitPointers.delete(e.pointerId);
   if (fingers.size === 0 && orbitPointers.size === 0) {
@@ -268,11 +385,10 @@ window.addEventListener('pointerup', endPointer, { capture: true });
 window.addEventListener('pointercancel', endPointer, { capture: true });
 window.addEventListener('blur', resetGesture);
 
-// Mouse wheel: over the head it scales the design, elsewhere it zooms the camera
 viewportEl.addEventListener(
   'wheel',
   (e) => {
-    if (!currentBitmap) return;
+    if (!canEditActive()) return;
     const d = headDir(e.clientX, e.clientY);
     if (!d) return;
     e.preventDefault();
@@ -284,7 +400,6 @@ viewportEl.addEventListener(
   { passive: false, capture: true }
 );
 
-// Mouse hover: show a grab cursor over the head when there is a design to move
 let hoverQueued = false;
 viewportEl.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || gesture !== 'none' || hoverQueued) return;
@@ -292,12 +407,12 @@ viewportEl.addEventListener('pointermove', (e) => {
   const { clientX, clientY } = e;
   requestAnimationFrame(() => {
     hoverQueued = false;
-    canvas.style.cursor = currentBitmap && pickHead(clientX, clientY) ? 'grab' : '';
+    canvas.style.cursor = canEditActive() && pickHead(clientX, clientY) ? 'grab' : '';
   });
 });
 
-// Put the design where the camera is looking, upright on screen
 $('fromView').addEventListener('click', () => {
+  if (!canEditActive()) return;
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
   raycaster.set(camera.position, dir);
@@ -325,7 +440,7 @@ function closeGallery() {
 $('galleryBtn').addEventListener('click', openGallery);
 $('galleryClose').addEventListener('click', closeGallery);
 sheet.addEventListener('click', (e) => {
-  if (e.target === sheet) closeGallery(); // tap the dark area to close
+  if (e.target === sheet) closeGallery();
 });
 $('manage').addEventListener('click', () => {
   manage = !manage;
@@ -333,7 +448,6 @@ $('manage').addEventListener('click', () => {
   sheet.classList.toggle('managing', manage);
 });
 
-// Turn the camera to look at a direction from the head
 function lookAtDirection(dir) {
   const d = camera.position.distanceTo(controls.target);
   camera.position.copy(controls.target).addScaledVector(dir.clone().normalize(), d);
@@ -343,8 +457,9 @@ function lookAtDirection(dir) {
 async function applyDesign(design) {
   try {
     const res = await fetch(design.image);
-    currentBitmap = await createImageBitmap(await res.blob());
-    decal.setImage(currentBitmap);
+    const bmp = await createImageBitmap(await res.blob());
+    decal.clearLayers();
+    decal.addLayer(bmp, design.name || 'Design');
     decal.setParams(design.params);
     syncUI();
     lookAtDirection(decal.u);
@@ -397,7 +512,7 @@ function renderGallery(list) {
     img.alt = d.name;
     img.loading = 'lazy';
     const label = document.createElement('span');
-    label.textContent = d.name; // textContent, never innerHTML, since names come from other people
+    label.textContent = d.name;
     open.append(img, label);
     open.addEventListener('click', () => {
       if (manage) return;
@@ -420,13 +535,12 @@ async function refreshGallery() {
   try {
     renderGallery(await listDesigns());
   } catch {
-    // no backend (for example plain `npm run dev`): leave the gallery empty
+    // no backend
   }
 }
 
-// Square snapshot of the current 3D view
 function captureThumb(sizePx = 384) {
-  renderer.render(scene, camera); // render right before copying so the canvas isn't blank
+  renderer.render(scene, camera);
   const src = renderer.domElement;
   const s = Math.min(src.width, src.height);
   const c = document.createElement('canvas');
@@ -438,7 +552,7 @@ function captureThumb(sizePx = 384) {
 }
 
 $('save').addEventListener('click', async () => {
-  if (!currentBitmap) return alert('Upload an image first.');
+  if (!decal.activeLayer) return alert('Add an image first.');
   const name = (prompt('Name this look:') || '').trim();
   if (!name) return;
   const code = getStored('contribCode', 'Contributor passcode:');
@@ -449,7 +563,7 @@ $('save').addEventListener('click', async () => {
   btn.textContent = 'Saving...';
   try {
     const [imageBlob, thumbBlob] = await Promise.all([
-      bitmapToBlob(currentBitmap, 1024),
+      bitmapToBlob(decal.activeLayer.bitmap, 1024),
       captureThumb(),
     ]);
     await saveDesign({ name, params: decal.getParams(), imageBlob, thumbBlob, code });
@@ -463,7 +577,6 @@ $('save').addEventListener('click', async () => {
   }
 });
 
-// While the gallery is open, pick up other people's designs
 setInterval(() => {
   if (sheet.classList.contains('open') && document.visibilityState === 'visible') {
     refreshGallery();

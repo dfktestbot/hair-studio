@@ -18,20 +18,32 @@
     </div>
 
     <div id="body">
-      <p class="hint">Touch the head to move the design: drag to move, pinch to scale, twist to rotate. Touch the background to rotate the head and pinch to zoom.</p>
+      <p class="hint">Add an image, drag on the head to place it, and confirm it so the next image overlaps on top. Select any layer to unlock and edit.</p>
 
       <div class="row">
-        <label class="btn primary" for="file">Upload image</label>
+        <label class="btn primary" for="file">+ Add image</label>
         <input type="file" id="file" accept="image/*" hidden />
+        <button id="confirmLayer" class="btn">Confirm placement</button>
+      </div>
+
+      <p id="layerStatus" class="hint"></p>
+
+      <section>
+        <h3>Layers (Top to Bottom)</h3>
+        <p id="layerEmpty" class="hint">No layers added yet.</p>
+        <div id="layerList" class="layer-list"></div>
+      </section>
+
+      <div class="row">
         <button id="fromView" class="btn">Place at view</button>
+        <button id="reset" class="btn">Reset active</button>
       </div>
       <div class="row">
-        <button id="reset" class="btn">Reset to crown</button>
         <button id="save" class="btn">Save to gallery</button>
       </div>
 
       <details>
-        <summary>Fine-tune</summary>
+        <summary>Fine-tune active layer</summary>
         <div class="stack">
           <label class="slider"><span>Size</span><input type="range" id="size" min="0.05" max="3" step="0.01" value="0.8" /><output></output></label>
           <label class="slider"><span>Rotate</span><input type="range" id="rot" min="-180" max="180" step="1" value="0" /><output></output></label>
@@ -55,7 +67,6 @@
     </div>
   </div>
 
-  <!-- Gallery menu: hidden until opened -->
   <div id="gallerySheet">
     <div class="sheet-card">
       <div class="sheet-head">

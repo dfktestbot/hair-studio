@@ -23,7 +23,6 @@ html, body {
   touch-action: none;
 }
 
-/* Panel: bottom sheet on phones */
 #panel {
   position: fixed;
   left: 0;
@@ -108,7 +107,73 @@ h3 {
   font-weight: 600;
 }
 
-.btn:active { filter: brightness(0.9); }
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn:active:not(:disabled) { filter: brightness(0.9); }
+
+.layer-list {
+  display: grid;
+  gap: 6px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.layer-item.active {
+  border-color: var(--accent);
+  background: rgba(139, 108, 255, 0.16);
+}
+
+.layer-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.mini-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mini-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mini-btn.danger {
+  color: #ff8b8b;
+}
 
 .slider {
   display: grid;
@@ -160,7 +225,6 @@ select option { color: #111; }
 }
 .check input { width: 20px; height: 20px; accent-color: var(--accent); }
 
-/* Desktop / tablet: floating side panel */
 @media (min-width: 720px) {
   #panel {
     left: auto;
@@ -188,7 +252,6 @@ select option { color: #111; }
   cursor: pointer;
 }
 
-/* Gallery menu */
 #gallerySheet {
   position: fixed;
   inset: 0;
@@ -274,7 +337,6 @@ select option { color: #111; }
   #gallerySheet { align-items: center; }
   .sheet-card { border-radius: var(--radius); }
 }
-/* Head / Image toggle */
 .seg {
   display: flex;
   padding: 3px;
@@ -305,7 +367,6 @@ select option { color: #111; }
   color: var(--muted);
 }
 
-/* Collapsible sections */
 details {
   border-top: 1px solid var(--line);
   padding-top: 4px;
