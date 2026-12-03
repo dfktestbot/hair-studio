@@ -1,6 +1,8 @@
 import { put, del } from '@vercel/blob';
 import { Redis } from '@upstash/redis';
 
+const MAX_LAYERS = 6;
+
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
   token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN,
@@ -30,8 +32,47 @@ const unit = (a, fallback) => {
 };
 const round5 = (x) => Math.round(x * 1e5) / 1e5;
 
+function cleanLayer(lp = {}, index = 0) {
+  const u = unit(vec3(lp.u, [0, 1, 0]), [0, 1, 0]);
+  let t = vec3(lp.t1, [1, 0, 0]);
+  const k = dot(t, u);
+  t = t.map((x, i) => x - k * u[i]);
+  t = unit(t, Math.abs(u[0]) < 0.9 ? unit([0, u[2], -u[1]], [1, 0, 0]) : [0, 0, 1]);
+
+  return {
+    id: typeof lp.id === 'string' && lp.id ? lp.id : `layer-${index + 1}`,
+    name: String(lp.name || `Layer ${index + 1}`).trim().slice(0, 60) || `Layer ${index + 1}`,
+    u: u.map(round5),
+    t1: t.map(round5),
+    size: num(lp.size, 0.05, 3, 0.8),
+    mode: lp.mode === 'extend' ? 'extend' : 'clip',
+    map: ['balanced', 'shapes', 'size'].includes(lp.map) ? lp.map : 'balanced',
+    locked: Boolean(lp.locked),
+  };
+}
+
 // Only accept known settings, clamped to sensible ranges
 function cleanParams(p = {}) {
+  if (p.v === 3 && Array.isArray(p.layers)) {
+    const layers = p.layers.slice(0, MAX_LAYERS).map((lp, idx) => cleanLayer(lp, idx));
+    const activeIndex =
+      layers.length === 0
+        ? -1
+        : Math.min(layers.length - 1, Math.max(0, Math.round(num(p.activeIndex, 0, layers.length - 1, layers.length - 1))));
+    const active = activeIndex >= 0 ? layers[activeIndex] : cleanLayer({}, 0);
+
+    return {
+      v: 3,
+      u: active.u,
+      t1: active.t1,
+      size: active.size,
+      mode: active.mode,
+      map: active.map,
+      activeIndex,
+      layers,
+    };
+  }
+
   if (p.v === 2) {
     const u = unit(vec3(p.u, [0, 1, 0]), [0, 1, 0]);
     let t = vec3(p.t1, [1, 0, 0]);

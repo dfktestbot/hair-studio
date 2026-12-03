@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const MIN_SIZE = 0.05;
-const MAX_SIZE = 5;
+const MAX_SIZE = 3;
 const MAX_LAYERS = 6;
 
 const RADIAL = {
@@ -484,21 +484,24 @@ export class SurfaceDecal {
   setParams(p) {
     if (!p) return;
 
-    if (p.v === 3 && Array.isArray(p.layers)) {
-      const existingById = new Map(this.layers.map((l) => [l.id, l]));
+    if (p.v === 3 && Array.isArray(p.layers) && p.layers.length > 0) {
+      const fallbackLayer = this.layers[0];
+      const fallbackBitmap = fallbackLayer ? fallbackLayer.bitmap : null;
       const nextLayers = [];
 
       for (let i = 0; i < Math.min(p.layers.length, MAX_LAYERS); i++) {
         const lp = p.layers[i];
-        const prev = this.layers[i] || existingById.get(lp.id);
-        if (!prev || !prev.bitmap) continue;
+        const prev = this.layers[i];
+        const bitmap = (prev && prev.bitmap) || fallbackBitmap;
+        if (!bitmap) continue;
 
+        const reusePrevTex = Boolean(prev && prev.bitmap === bitmap && prev.texture);
         const layer = {
-          id: lp.id || prev.id,
-          name: lp.name || prev.name || `Image ${i + 1}`,
-          bitmap: prev.bitmap,
-          texture: prev.texture || bitmapToTexture(prev.bitmap),
-          aspect: prev.aspect || prev.bitmap.width / (prev.bitmap.height || 1),
+          id: lp.id || (prev && prev.id) || `layer-${i + 1}`,
+          name: lp.name || (prev && prev.name) || `Image ${i + 1}`,
+          bitmap,
+          texture: reusePrevTex ? prev.texture : bitmapToTexture(bitmap),
+          aspect: bitmap.width / (bitmap.height || 1),
           u: new THREE.Vector3().fromArray(Array.isArray(lp.u) ? lp.u : [0, 1, 0]),
           t1: new THREE.Vector3().fromArray(Array.isArray(lp.t1) ? lp.t1 : [1, 0, 0]),
           size: clamp(Number(lp.size) || 0.8, MIN_SIZE, MAX_SIZE),
@@ -510,26 +513,63 @@ export class SurfaceDecal {
         nextLayers.push(layer);
       }
 
-      this.layers = nextLayers;
-      this.activeIndex =
-        typeof p.activeIndex === 'number' && p.activeIndex >= 0 && p.activeIndex < this.layers.length
-          ? p.activeIndex
-          : this.layers.length - 1;
-      this._sync();
-      return;
+      if (nextLayers.length > 0) {
+        for (const old of this.layers) {
+          if (old && old.texture && !nextLayers.some((nl) => nl.texture === old.texture)) {
+            old.texture.dispose();
+          }
+        }
+        this.layers = nextLayers;
+        this.activeIndex =
+          typeof p.activeIndex === 'number' && p.activeIndex >= 0 && p.activeIndex < this.layers.length
+            ? p.activeIndex
+            : this.layers.length - 1;
+        this._sync();
+        return;
+      }
     }
 
     if (p.v === 2 && this.activeLayer) {
       const layer = this.activeLayer;
-      const wasLocked = layer.locked;
-      layer.locked = false;
-      layer.u.fromArray(p.u);
-      layer.t1.fromArray(p.t1);
+      if (Array.isArray(p.u) && p.u.length === 3) layer.u.fromArray(p.u);
+      if (Array.isArray(p.t1) && p.t1.length === 3) layer.t1.fromArray(p.t1);
       this._renorm(layer);
       layer.size = clamp(Number(p.size) || 0.8, MIN_SIZE, MAX_SIZE);
       layer.mode = p.mode === 'extend' ? 'extend' : 'clip';
       layer.mapName = RADIAL[p.map] ? p.map : 'balanced';
-      layer.locked = wasLocked;
+      this._sync();
+      return;
+    }
+
+    if (this.activeLayer) {
+      const layer = this.activeLayer;
+      const az = THREE.MathUtils.degToRad(Number(p.azimuth) || 0);
+      const el = THREE.MathUtils.degToRad(Number(p.elevation) || 0);
+      const dir = new THREE.Vector3(
+        Math.sin(az) * Math.cos(el),
+        Math.sin(el),
+        Math.cos(az) * Math.cos(el)
+      );
+      const fwd = dir.clone().negate();
+      const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+      const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+      const u = dir
+        .clone()
+        .addScaledVector(right, Number(p.offsetX) || 0)
+        .addScaledVector(up, Number(p.offsetY) || 0)
+        .normalize();
+      const rot = THREE.MathUtils.degToRad(Number(p.rotation) || 0);
+      const upRot = up.clone().multiplyScalar(Math.cos(rot)).addScaledVector(right, -Math.sin(rot));
+
+      layer.u.copy(u);
+      const t2 = upRot.clone().addScaledVector(layer.u, -upRot.dot(layer.u));
+      if (t2.lengthSq() < 1e-8) t2.copy(perpendicular(layer.u));
+      t2.normalize();
+      layer.t1.crossVectors(t2, layer.u).normalize();
+      this._renorm(layer);
+      layer.size = clamp(Number(p.scale) || 0.8, MIN_SIZE, MAX_SIZE);
+      layer.mode = p.mode === 'extend' ? 'extend' : 'clip';
+      layer.mapName = 'balanced';
       this._sync();
     }
   }
